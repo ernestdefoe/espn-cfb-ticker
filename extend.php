@@ -2,8 +2,8 @@
 
 use Ernestdefoe\EspnCfbTicker\Api\ScoreboardController;
 use Ernestdefoe\EspnCfbTicker\Scoreboard;
-use Flarum\Frontend\Document;
 use Flarum\Extend;
+use Flarum\Frontend\Document;
 
 return [
     (new Extend\Frontend('forum'))
