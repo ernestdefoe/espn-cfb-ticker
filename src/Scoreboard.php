@@ -149,6 +149,7 @@ class Scoreboard
             $error = null;
             foreach ($results as $id => $result) {
                 $response = $result['value'] ?? ($result['reason'] instanceof RequestException ? $result['reason']->getResponse() : null);
+
                 try {
                     if (! $response) {
                         throw new \UnexpectedValueException('ESPN request failed');
