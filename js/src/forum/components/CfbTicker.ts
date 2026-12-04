@@ -4,6 +4,7 @@ import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import type Mithril from 'mithril';
 import crestUrl from '../crest';
 import fromBrowser from '../fallback';
+import getJson from '../getJson';
 
 // @cfb-ticker-logo-size in less/forum.less. Not lazy: the ticker is a moving
 // marquee, and the crests in it are the content.
@@ -141,27 +142,22 @@ export default class CfbTicker extends Component {
   }
 
   async refresh() {
-    // The forum fetches ESPN for us (src/Scoreboard.php): ESPN sometimes
-    // answers browsers without CORS headers. Abort if the forum hangs, so the
-    // ticker is never stuck "loading" (there is no native fetch timeout).
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    // The forum fetches ESPN for us (src/Scoreboard.php), so every visitor
+    // shares one call per league.
     try {
-      const res = await fetch(app.forum.attribute('apiUrl') + '/espn-cfb-ticker/scoreboard', { signal: controller.signal });
-      // A 502 still lists the leagues to fetch from the browser.
-      const data = await res.json().catch(() => ({}));
-      let raw: any[] = data.leagues || [];
+      const { ok, status, data } = await getJson(app.forum.attribute('apiUrl') + '/espn-cfb-ticker/scoreboard');
+      let raw: any[] = data?.leagues || [];
 
       // Leagues the forum could not get from ESPN (it refuses some cloud
       // hosts): the browser asks ESPN itself, in the forum's display order.
-      if (Array.isArray(data.fallback) && data.fallback.length) {
+      if (Array.isArray(data?.fallback) && data.fallback.length) {
         const fights = Object.keys(LEAGUES).filter((id) => LEAGUES[id].fight);
         const top25 = app.forum.attribute<string[]>('ernestdefoe-espn-cfb-ticker.top25') || [];
         const order = (app.forum.attribute<string[]>('ernestdefoe-espn-cfb-ticker.leagues') || []) as string[];
         raw = [...raw, ...(await fromBrowser(data.fallback, fights, top25))].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
       }
 
-      if (!res.ok && !raw.length) throw new Error('Scoreboard ' + res.status);
+      if (!ok && !raw.length) throw new Error('Scoreboard ' + status);
       this.leagues = raw
         .filter((l: any) => LEAGUES[l.id])
         .map((l: any) => ({ id: l.id, games: (l.events || []).map(formatGame).filter(Boolean) as TickerGame[] }))
@@ -171,7 +167,6 @@ export default class CfbTicker extends Component {
       console.error('[CfbTicker]', e);
       this.error = app.translator.trans('ernestdefoe-espn-cfb-ticker.forum.ticker.load_error') as string;
     } finally {
-      clearTimeout(timer);
       this.loading = false;
       m.redraw();
     }

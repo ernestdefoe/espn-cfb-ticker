@@ -1,3 +1,5 @@
+import getJson from './getJson';
+
 /**
  * The browser's own copy of a league the forum could not get from ESPN.
  *
@@ -100,21 +102,15 @@ export default async function fromBrowser(list: FallbackLeague[], fights: string
       if (kept) return { id, events: kept };
       if (!ESPN_API.test(url)) return null;
 
-      // A plain fetch, not app.request: the forum's CSRF header on a
-      // cross-origin call would cost a preflight ESPN may not answer.
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
       try {
-        const res = await fetch(url, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
-        if (!res.ok) throw new Error('ESPN ' + res.status);
-        const events = parse(await res.json(), fights.includes(id), top25.includes(id));
+        const { ok, data } = await getJson(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+        if (!ok) return null;
+        const events = parse(data, fights.includes(id), top25.includes(id));
         keep(id, events);
         return { id, events };
       } catch {
         // Quietly: the bar shows the leagues it has, or the load error.
         return null;
-      } finally {
-        clearTimeout(timer);
       }
     })
   );
