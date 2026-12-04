@@ -1,9 +1,11 @@
 import app from 'flarum/admin/app';
 import Extend from 'flarum/common/extenders';
 import LeaguePicker from './components/LeaguePicker';
+import FetchError from './components/FetchError';
 
 export default [
   new Extend.Admin()
+    .customSetting(() => m(FetchError))
     .setting(() => ({
       setting: 'ernestdefoe-espn-cfb-ticker.enabled',
       type: 'boolean',

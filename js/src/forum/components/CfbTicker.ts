@@ -3,6 +3,7 @@ import Component from 'flarum/common/Component';
 import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import type Mithril from 'mithril';
 import crestUrl from '../crest';
+import fromBrowser from '../fallback';
 
 // @cfb-ticker-logo-size in less/forum.less. Not lazy: the ticker is a moving
 // marquee, and the crests in it are the content.
@@ -147,9 +148,21 @@ export default class CfbTicker extends Component {
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const res = await fetch(app.forum.attribute('apiUrl') + '/espn-cfb-ticker/scoreboard', { signal: controller.signal });
-      if (!res.ok) throw new Error('Scoreboard ' + res.status);
-      const data = await res.json();
-      this.leagues = (data.leagues || [])
+      // A 502 still lists the leagues to fetch from the browser.
+      const data = await res.json().catch(() => ({}));
+      let raw: any[] = data.leagues || [];
+
+      // Leagues the forum could not get from ESPN (it refuses some cloud
+      // hosts): the browser asks ESPN itself, in the forum's display order.
+      if (Array.isArray(data.fallback) && data.fallback.length) {
+        const fights = Object.keys(LEAGUES).filter((id) => LEAGUES[id].fight);
+        const top25 = app.forum.attribute<string[]>('ernestdefoe-espn-cfb-ticker.top25') || [];
+        const order = (app.forum.attribute<string[]>('ernestdefoe-espn-cfb-ticker.leagues') || []) as string[];
+        raw = [...raw, ...(await fromBrowser(data.fallback, fights, top25))].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      }
+
+      if (!res.ok && !raw.length) throw new Error('Scoreboard ' + res.status);
+      this.leagues = raw
         .filter((l: any) => LEAGUES[l.id])
         .map((l: any) => ({ id: l.id, games: (l.events || []).map(formatGame).filter(Boolean) as TickerGame[] }))
         .filter((l: TickerLeague) => l.games.length);

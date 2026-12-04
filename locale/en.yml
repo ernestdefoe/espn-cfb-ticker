@@ -1,5 +1,10 @@
 ernestdefoe-espn-cfb-ticker:
   admin:
+    fetch_error:
+      refused: "ESPN refused this server's requests (HTTP 403) {ago}."
+      status: "ESPN answered this server with an error (HTTP {status}) {ago}."
+      unreachable: "This server could not get the scores from ESPN {ago}."
+      fallback: "Visitors' browsers load the scores straight from ESPN meanwhile, so the ticker keeps working. ESPN blocks some cloud hosts' addresses; this notice goes away once the server gets through again."
     settings:
       enabled_label: Enable Scores Ticker
       enabled_help: Show a live ESPN scores ticker across the top or bottom of the forum.

@@ -83,8 +83,9 @@ npm run dev     # watch mode
 
 1. On page load the extension mounts a Mithril component outside Flarum's main app node.
 2. The component fetches `/api/espn-cfb-ticker/scoreboard` from your forum. The forum asks ESPN's public scoreboard for each chosen league (for example `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=50`, no key required), all at once rather than one after another, keeps each answer in Flarum's cache for 45 seconds so every visitor shares one call per league, and serves the last good copy of a league if ESPN is down.
-3. Games are rendered in a CSS `@keyframes` scroll animation. The track is duplicated so the loop is seamless.
-4. A `setInterval` re-fetches on the configured interval, causing a Mithril redraw.
+3. If your server gets no answer for a league and has no earlier copy (ESPN refuses some cloud hosts' addresses with HTTP 403), the forum tells the ticker so, and each visitor's browser asks ESPN for that league directly. ESPN's scoreboard API allows this from any site. The browser keeps the result for 45 seconds in session storage, so page views share one call. The extension's settings page shows the last error, such as "ESPN refused this server's requests (HTTP 403)", until the server gets through again.
+4. Games are rendered in a CSS `@keyframes` scroll animation. The track is duplicated so the loop is seamless.
+5. A `setInterval` re-fetches on the configured interval, causing a Mithril redraw.
 
 ---
 

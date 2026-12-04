@@ -21,10 +21,16 @@ class ScoreboardController implements RequestHandlerInterface
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $leagues = $this->scoreboard->get(Scoreboard::chosen($this->settings->get('ernestdefoe-espn-cfb-ticker.leagues')));
+        $chosen = Scoreboard::chosen($this->settings->get('ernestdefoe-espn-cfb-ticker.leagues'));
+        $leagues = $this->scoreboard->get($chosen);
+
+        // The leagues this server has no copy of: the bar asks ESPN for them
+        // from the browser. Only our fixed URLs, never one a visitor sent.
+        $missing = array_values(array_diff($chosen, array_column($leagues ?? [], 'id')));
+        $fallback = $missing ? ['fallback' => array_map(fn ($id) => ['id' => $id, 'url' => Scoreboard::url($id)], $missing)] : [];
 
         if ($leagues === null) {
-            return new JsonResponse(['errors' => [['status' => '502', 'code' => 'scores_unavailable']]], 502);
+            return new JsonResponse(['errors' => [['status' => '502', 'code' => 'scores_unavailable']]] + $fallback, 502);
         }
 
         // From the copy already fetched: the filter costs ESPN nothing.
@@ -35,6 +41,6 @@ class ScoreboardController implements RequestHandlerInterface
             }
         }
 
-        return new JsonResponse(['leagues' => $leagues]);
+        return new JsonResponse(['leagues' => $leagues] + $fallback);
     }
 }

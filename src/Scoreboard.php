@@ -3,6 +3,7 @@
 namespace Ernestdefoe\EspnCfbTicker;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Promise\Utils;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\Arr;
@@ -12,7 +13,9 @@ use Psr\Http\Message\ResponseInterface;
  * ESPN's scoreboards, fetched by the forum instead of each visitor's browser:
  * ESPN now and then answers without CORS headers, which the browser refuses.
  * Every visitor shares one upstream call per league per FRESH_TTL, and when
- * ESPN is down the last good copy is served instead of an error.
+ * ESPN is down the last good copy is served instead of an error. A league
+ * with no copy at all is left to the visitor's browser (the controller says
+ * which), since ESPN refuses some cloud hosts' addresses outright.
  */
 class Scoreboard
 {
@@ -51,12 +54,17 @@ class Scoreboard
     protected const STALE = 'ernestdefoe-espn-cfb-ticker.scoreboard.stale';
     protected const BACKOFF = 'ernestdefoe-espn-cfb-ticker.scoreboard.backoff';
     protected const LOCK = 'ernestdefoe-espn-cfb-ticker.scoreboard.lock';
+    // The last failed fetch, for the admin page: extend.php reads this key.
+    public const ERROR = 'ernestdefoe-espn-cfb-ticker.scoreboard.error';
 
     protected const FRESH_TTL = 45;
     protected const STALE_TTL = 86400;
     // After a failed fetch, wait this long before asking ESPN again, so an
     // outage does not cost every page view a timeout.
     protected const BACKOFF_TTL = 15;
+    // ESPN refusing this server (403: it blocks some cloud hosts' addresses)
+    // does not clear up in seconds, and visitors' browsers fetch meanwhile.
+    protected const REFUSED_TTL = 300;
     // Out of season ESPN keeps answering with the last game played (the
     // World Series, all winter). A week keeps a football week's finals.
     protected const FINISHED_FOR = 7 * 86400;
@@ -116,12 +124,15 @@ class Scoreboard
     {
         $data = [];
         $due = [];
+        $waiting = false;
 
         foreach ($leagues as $id) {
             $fresh = $this->cache->get($this->key(self::FRESH, $id));
             if (is_array($fresh)) {
                 $data[$id] = $fresh;
-            } elseif (! $this->cache->get($this->key(self::BACKOFF, $id)) && $this->claim($id)) {
+            } elseif ($this->cache->get($this->key(self::BACKOFF, $id))) {
+                $waiting = true;
+            } elseif ($this->claim($id)) {
                 $due[] = $id;
             }
         }
@@ -135,17 +146,29 @@ class Scoreboard
                 $due
             )))->wait();
 
+            $error = null;
             foreach ($results as $id => $result) {
+                $response = $result['value'] ?? ($result['reason'] instanceof RequestException ? $result['reason']->getResponse() : null);
                 try {
-                    if ($result['state'] !== 'fulfilled') {
+                    if (! $response) {
                         throw new \UnexpectedValueException('ESPN request failed');
                     }
-                    $data[$id] = $this->parse($id, $result['value']);
+                    $data[$id] = $this->parse($id, $response);
                     $this->cache->put($this->key(self::FRESH, $id), $data[$id], self::FRESH_TTL);
                     $this->cache->put($this->key(self::STALE, $id), $data[$id], self::STALE_TTL);
                 } catch (\JsonException|\UnexpectedValueException) {
-                    $this->cache->put($this->key(self::BACKOFF, $id), true, self::BACKOFF_TTL);
+                    $status = $response?->getStatusCode();
+                    $error = ['status' => $status === 200 ? null : $status, 'at' => time()];
+                    $this->cache->put($this->key(self::BACKOFF, $id), true, $status === 403 ? self::REFUSED_TTL : self::BACKOFF_TTL);
                 }
+            }
+
+            // Cleared only once every league got through, not while one
+            // still waits out a refusal.
+            if ($error) {
+                $this->cache->put(self::ERROR, $error, self::STALE_TTL);
+            } elseif (! $waiting) {
+                $this->cache->forget(self::ERROR);
             }
         }
 

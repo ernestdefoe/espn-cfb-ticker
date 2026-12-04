@@ -1,9 +1,9 @@
 <?php
 
 use Ernestdefoe\EspnCfbTicker\Api\ScoreboardController;
+use Ernestdefoe\EspnCfbTicker\Content\AdminPayload;
 use Ernestdefoe\EspnCfbTicker\Scoreboard;
 use Flarum\Extend;
-use Flarum\Frontend\Document;
 
 return [
     (new Extend\Frontend('forum'))
@@ -13,11 +13,7 @@ return [
     (new Extend\Frontend('admin'))
         ->js(__DIR__.'/js/dist/admin.js')
         ->css(__DIR__.'/less/admin.less')
-        // The league boxes come from the server's list, never a copy in the bundle.
-        ->content(function (Document $document) {
-            $document->payload['espnTickerLeagues'] = array_keys(Scoreboard::LEAGUES);
-            $document->payload['espnTickerRanked'] = Scoreboard::RANKED;
-        }),
+        ->content(AdminPayload::class),
 
     new Extend\Locales(__DIR__.'/locale'),
 

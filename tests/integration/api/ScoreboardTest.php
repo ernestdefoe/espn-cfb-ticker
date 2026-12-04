@@ -31,8 +31,14 @@ class ScoreboardTest extends TestCase
     /** ESPN answers with $responses, in order; a call past the end fails the test. */
     private function espn(array $responses): void
     {
+        $this->app()->getContainer()->make(Cache::class)->flush();
+        $this->espnQueue($responses);
+    }
+
+    /** More answers from ESPN, keeping the cache; the request history restarts. */
+    private function espnQueue(array $responses): void
+    {
         $c = $this->app()->getContainer();
-        $c->make(Cache::class)->flush();
 
         $this->sent = [];
         $stack = HandlerStack::create(new MockHandler($responses));
@@ -281,5 +287,65 @@ class ScoreboardTest extends TestCase
 
         $this->assertSame(200, $status);
         $this->assertSame([], $body['leagues'][0]['events'], 'The bar leaves an empty league out');
+    }
+
+    #[Test]
+    public function a_league_espn_refuses_this_server_is_left_to_the_browser()
+    {
+        $this->setting('ernestdefoe-espn-cfb-ticker.leagues', 'college-football,nba');
+        $this->espn([self::game('401'), new Response(403)]);
+        $cache = $this->app()->getContainer()->make(Cache::class);
+
+        [$status, $body] = $this->get();
+
+        $this->assertSame(200, $status);
+        $this->assertSame(['college-football'], array_column($body['leagues'], 'id'));
+        $this->assertSame([['id' => 'nba', 'url' => Scoreboard::url('nba')]], $body['fallback']);
+        $this->assertSame(403, $cache->get(Scoreboard::ERROR)['status'], 'The admin page says why');
+
+        $cache->forget('ernestdefoe-espn-cfb-ticker.scoreboard');
+        $this->espnQueue([self::game('402')]);
+        [, $again] = $this->get();
+        $this->assertSame('402', $again['leagues'][0]['events'][0]['id']);
+        $this->assertCount(1, $this->sent, 'A refused league is not asked again for minutes');
+        $this->assertNotNull($cache->get(Scoreboard::ERROR), 'Still shown while a league waits out the refusal');
+    }
+
+    #[Test]
+    public function nothing_from_espn_is_a_502_that_still_lists_the_fallback()
+    {
+        $this->espn([new Response(403)]);
+
+        [$status, $body] = $this->get();
+
+        $this->assertSame(502, $status);
+        $this->assertSame('scores_unavailable', $body['errors'][0]['code']);
+        $this->assertSame([['id' => 'college-football', 'url' => Scoreboard::url('college-football')]], $body['fallback']);
+    }
+
+    #[Test]
+    public function a_clean_fetch_clears_the_admin_error()
+    {
+        $this->espn([self::game('401')]);
+        $cache = $this->app()->getContainer()->make(Cache::class);
+        $cache->put(Scoreboard::ERROR, ['status' => 403, 'at' => time()], 60);
+
+        [$status, $body] = $this->get();
+
+        $this->assertSame(200, $status);
+        $this->assertArrayNotHasKey('fallback', $body);
+        $this->assertNull($cache->get(Scoreboard::ERROR));
+    }
+
+    #[Test]
+    public function the_admin_page_carries_the_last_error()
+    {
+        $this->espn([]);
+        $this->app()->getContainer()->make(Cache::class)->put(Scoreboard::ERROR, ['status' => 403, 'at' => 1700000000], 60);
+
+        $response = $this->send($this->request('GET', '/admin', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringContainsString('"espnTickerError":{"status":403,"at":1700000000}', (string) $response->getBody());
     }
 }
